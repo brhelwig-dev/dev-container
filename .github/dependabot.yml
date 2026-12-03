@@ -10,6 +10,9 @@ updates:
         patterns: ["*"]
     cooldown:
       default-days: 14
+    # Also update indirect dependencies, not only the ones listed directly.
+    allow:
+      - dependency-type: all
 
   - package-ecosystem: github-actions
     directory: /
@@ -21,3 +24,6 @@ updates:
         patterns: ["*"]
     cooldown:
       default-days: 14
+    # Also update indirect dependencies, not only the ones listed directly.
+    allow:
+      - dependency-type: all
