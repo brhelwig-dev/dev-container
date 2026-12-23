@@ -4,7 +4,10 @@ A Debian trixie development image for amd64 and arm64, with a VS Code tunnel ser
 
 ```
 ghcr.io/brhelwig-dev/dev-container:latest
+ghcr.io/brhelwig-dev/dev-container:slim
 ```
+
+`slim` leaves out `codex`, `opencode`, `gcloud`, `terraform` and `aws`.
 
 ## What it includes
 
@@ -97,7 +100,7 @@ To keep the tunnel running, start it detached: `podman exec -d dev vscode-tunnel
 
 The [workflow](.github/workflows/build.yml) builds the image on amd64 and arm64 runners,
 runs [`test.sh`](test.sh) in the image, and with an empty home mounted. It pushes `latest`
-from `main` and once a day, which also refreshes Debian packages, `claude`, `codex`,
+and `slim` from `main` and once a day, which also refreshes Debian packages, `claude`, `codex`,
 `opencode`, `ansible`, `aws`, `code` and Rust. The `uv`, `bun` and `golang` images are pinned in the
 `Dockerfile`, and [Dependabot](.github/dependabot.yml) opens a weekly pull request when
 one has a new release.

@@ -44,13 +44,18 @@ jobs:
         env:
           ARCH: ${{ matrix.arch }}
         run: |
-          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}:latest-$ARCH" >> "$GITHUB_ENV"
-          docker build --pull --no-cache \
-            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
-            -t "ghcr.io/${GITHUB_REPOSITORY,,}:latest-$ARCH" .
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "IMAGE=$image:latest-$ARCH" >> "$GITHUB_ENV"
+          echo "SLIM=$image:slim-$ARCH" >> "$GITHUB_ENV"
+          label="org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          docker build --pull --no-cache --target slim --label "$label" -t "$image:slim-$ARCH" .
+          docker build --label "$label" -t "$image:latest-$ARCH" .
+          docker images "$image"
 
       - name: Test
-        run: docker run --rm -v "$PWD/test.sh:/test.sh:ro" "$IMAGE" sh /test.sh
+        run: |
+          docker run --rm -v "$PWD/test.sh:/test.sh:ro" "$IMAGE" sh /test.sh
+          docker run --rm -v "$PWD/test.sh:/test.sh:ro" "$SLIM" sh /test.sh slim
 
       - name: Test with a mounted home
         run: |
@@ -78,6 +83,7 @@ jobs:
           TOKEN: ${{ github.token }}
         run: |
           echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$SLIM"
           docker push "$IMAGE"
 
   manifest:
@@ -91,5 +97,7 @@ jobs:
         run: |
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
           echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker buildx imagetools create -t "$image:latest" \
-            "$image:latest-amd64" "$image:latest-arm64"
+          for tag in latest slim; do
+            docker buildx imagetools create -t "$image:$tag" \
+              "$image:$tag-amd64" "$image:$tag-arm64"
+          done
