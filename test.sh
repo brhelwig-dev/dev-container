@@ -13,13 +13,15 @@ rustc --version
 cargo clippy --version
 cargo fmt --version
 claude --version
-codex --version
-opencode --version
-gcloud --version
-aws --version
-terraform version
 ansible --version >/tmp/ansible.out 2>&1 || { cat /tmp/ansible.out; exit 1; }
 podman --version
+if [ "${1:-}" != slim ]; then
+	codex --version
+	opencode --version
+	gcloud --version
+	aws --version
+	terraform version
+fi
 rg --version
 jq --version
 command -v vscode-tunnel
