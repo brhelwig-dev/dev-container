@@ -102,5 +102,5 @@ The [workflow](.github/workflows/build.yml) builds the image on amd64 and arm64 
 runs [`test.sh`](test.sh) in the image, and with an empty home mounted. It pushes `latest`
 and `slim` from `main` and once a day, which also refreshes Debian packages, `claude`, `codex`,
 `opencode`, `ansible`, `aws`, `code` and Rust. The `uv`, `bun` and `golang` images are pinned in the
-`Dockerfile`, and [Dependabot](.github/dependabot.yml) opens a weekly pull request when
+`Dockerfile`, and [Dependabot](.github/dependabot.yml) opens a monthly pull request when
 one has a new release.
