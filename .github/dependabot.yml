@@ -1,13 +1,15 @@
 version: 2
+
+multi-ecosystem-groups:
+  all:
+    schedule:
+      interval: monthly
+
 updates:
   - package-ecosystem: docker
     directory: /
-    schedule:
-      interval: weekly
-      day: monday
-    groups:
-      docker:
-        patterns: ["*"]
+    multi-ecosystem-group: all
+    patterns: ["*"]
     cooldown:
       default-days: 14
     # Also update indirect dependencies, not only the ones listed directly.
@@ -16,12 +18,8 @@ updates:
 
   - package-ecosystem: github-actions
     directory: /
-    schedule:
-      interval: weekly
-      day: monday
-    groups:
-      github-actions:
-        patterns: ["*"]
+    multi-ecosystem-group: all
+    patterns: ["*"]
     cooldown:
       default-days: 14
     # Also update indirect dependencies, not only the ones listed directly.
