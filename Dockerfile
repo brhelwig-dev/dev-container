@@ -1,3 +1,7 @@
+FROM ghcr.io/astral-sh/uv:0.13.1 AS uv
+FROM oven/bun:1.4.3-debian AS bun
+FROM golang:1.27.2-trixie AS go
+
 FROM debian:trixie-slim AS base
 
 ENV DEBIAN_FRONTEND=noninteractive \
@@ -75,9 +79,9 @@ RUN install -d -m 0755 /etc/apt/keyrings \
         mise \
     && rm -rf /var/lib/apt/lists/*
 
-COPY --from=ghcr.io/astral-sh/uv:0.13.1 /uv /uvx /usr/local/bin/
-COPY --from=oven/bun:1.4.3-debian /usr/local/bin/bun /usr/local/bin/bun
-COPY --from=golang:1.27.2-trixie /usr/local/go /usr/local/go
+COPY --from=uv /uv /uvx /usr/local/bin/
+COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
+COPY --from=go /usr/local/go /usr/local/go
 
 RUN ln -s bun /usr/local/bin/bunx \
     && mkdir /usr/local/bun-node-fallback-bin \
