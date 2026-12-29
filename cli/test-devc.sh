@@ -132,6 +132,14 @@ picked() {
 }
 [ "$(picked)" = dev-container:base ] || fail "a project Containerfile gets the base image"
 pass "a project Containerfile gets the base image"
+# shellcheck disable=SC2016
+printf 'ARG BASE=ghcr.io/brhelwig-dev/dev-container:rust\nFROM ${BASE}\n' >.devcontainer/Containerfile
+[ "$(picked)" = dev-container:rust ] || fail "a project Containerfile picks its image"
+pass "a project Containerfile picks its image"
+# shellcheck disable=SC2016
+printf 'ARG BASE=example.com/other:rust\nFROM ${BASE}\n' >.devcontainer/Containerfile
+[ "$(picked)" = dev-container:base ] || fail "a project Containerfile cannot pick another image"
+pass "a project Containerfile cannot pick another image"
 cd "$work/b/app"
 [ "$(picked)" = dev-container:latest ] || fail "other projects get the latest image"
 pass "other projects get the latest image"

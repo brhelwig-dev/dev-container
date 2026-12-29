@@ -10,6 +10,24 @@ touch ~/.write-test
 if [ "${1:-}" = base ]; then
 	exit
 fi
+case ${1:-} in
+uv)
+	uv --version
+	uvx --version
+	exit
+	;;
+go)
+	go version
+	exit
+	;;
+rust)
+	cc --version
+	rustc --version
+	cargo clippy --version
+	cargo fmt --version
+	exit
+	;;
+esac
 code --version
 tmux -V
 gh --version

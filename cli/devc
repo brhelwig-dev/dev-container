@@ -157,7 +157,9 @@ pick_image() {
 	if [ -z "$image" ]; then
 		image=$image_repo:latest
 		if has_containerfile; then
-			image=$image_repo:base
+			flavor=$(sed -n "s|^ARG BASE=$image_repo:\([a-z0-9][a-z0-9.-]*\)\$|\1|p" \
+				"$mount/.devcontainer/Containerfile" | head -n 1)
+			image=$image_repo:${flavor:-base}
 		fi
 	fi
 }
