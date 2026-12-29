@@ -77,7 +77,7 @@ RUN install -d -m 0755 /etc/apt/keyrings \
 
 COPY --from=ghcr.io/astral-sh/uv:0.13.1 /uv /uvx /usr/local/bin/
 COPY --from=oven/bun:1.4.3-debian /usr/local/bin/bun /usr/local/bin/bun
-COPY --from=golang:1.27.2-bookworm /usr/local/go /usr/local/go
+COPY --from=golang:1.27.2-trixie /usr/local/go /usr/local/go
 
 RUN ln -s bun /usr/local/bin/bunx \
     && mkdir /usr/local/bun-node-fallback-bin \
