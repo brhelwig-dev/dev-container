@@ -1,35 +1,63 @@
-FROM debian:trixie-slim AS slim
+FROM debian:trixie-slim AS base
 
 ENV DEBIAN_FRONTEND=noninteractive \
     LANG=en_US.UTF-8
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        build-essential \
         ca-certificates \
         curl \
-        fd-find \
         git \
+        less \
+        locales \
+        procps \
+        socat \
+        tinyproxy-bin \
+        zsh \
+    && sed -i 's/^# *en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen \
+    && locale-gen \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN useradd --create-home --uid 1000 --shell /usr/bin/zsh dev \
+    && printf '%s\n' \
+        '[[ -o interactive && ! -e ~/.zshrc ]] && : >> ~/.zshrc 2>/dev/null' \
+        > /etc/zsh/zshenv \
+    && printf '%s\n' \
+        'HISTFILE=~/.zsh_history' \
+        'HISTSIZE=10000' \
+        'SAVEHIST=10000' \
+        'setopt SHARE_HISTORY' \
+        > /etc/zsh/zshrc
+
+ENV HOME=/home/dev \
+    RUSTUP_HOME=/usr/local/rustup \
+    PATH=/home/dev/go/bin:/usr/local/go/bin:/home/dev/.cargo/bin:/home/dev/.local/bin:/home/dev/.local/share/mise/shims:/usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/local/bun-node-fallback-bin
+
+USER dev
+WORKDIR /home/dev
+
+CMD ["sleep", "infinity"]
+
+FROM base AS slim
+
+USER root
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        build-essential \
+        fd-find \
         gnupg \
         htop \
         jq \
-        less \
         libstdc++6 \
-        locales \
         nano \
         openssh-client \
         podman \
-        procps \
         ripgrep \
-        socat \
-        tinyproxy-bin \
         tmux \
         unzip \
         vim \
         wget \
-        zsh \
-    && sed -i 's/^# *en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen \
-    && locale-gen \
     && ln -s "$(command -v fdfind)" /usr/local/bin/fd \
     && rm -rf /var/lib/apt/lists/*
 
@@ -54,9 +82,10 @@ COPY --from=golang:1.27.2-bookworm /usr/local/go /usr/local/go
 RUN ln -s bun /usr/local/bin/bunx \
     && mkdir /usr/local/bun-node-fallback-bin \
     && ln -s /usr/local/bin/bun /usr/local/bun-node-fallback-bin/node \
-    && BUN_INSTALL=/usr/local bun install -g --minimum-release-age=1209600 @anthropic-ai/claude-code@latest
+    && HOME=/root BUN_INSTALL=/usr/local bun install -g --minimum-release-age=1209600 @anthropic-ai/claude-code@latest
 
-RUN UV_TOOL_DIR=/usr/local/share/uv/tools \
+RUN HOME=/root \
+    UV_TOOL_DIR=/usr/local/share/uv/tools \
     UV_TOOL_BIN_DIR=/usr/local/bin \
     UV_PYTHON_INSTALL_DIR=/usr/local/share/uv/python \
     uv tool install --python 3.13 --with-executables-from ansible-core ansible
@@ -68,7 +97,7 @@ RUN case "$(uname -m)" in \
     && curl -fsSL "https://update.code.visualstudio.com/latest/cli-linux-${code_arch}/stable" \
         | tar -xz -C /usr/local/bin
 
-RUN RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo \
+RUN HOME=/root RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo \
     sh -c 'curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs \
         | sh -s -- -y --no-modify-path --profile minimal \
             --component clippy,rustfmt --default-toolchain stable' \
@@ -76,27 +105,11 @@ RUN RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo \
 
 COPY vscode-tunnel /usr/local/bin/vscode-tunnel
 
-RUN useradd --create-home --uid 1000 --shell /usr/bin/zsh dev \
-    && printf '%s\n' \
-        '[[ -o interactive && ! -e ~/.zshrc ]] && : >> ~/.zshrc 2>/dev/null' \
-        > /etc/zsh/zshenv \
-    && printf '%s\n' \
-        'HISTFILE=~/.zsh_history' \
-        'HISTSIZE=10000' \
-        'SAVEHIST=10000' \
-        'setopt SHARE_HISTORY' \
-        'eval "$(mise activate zsh)"' \
-        > /etc/zsh/zshrc
+RUN echo 'eval "$(mise activate zsh)"' >> /etc/zsh/zshrc
 
-ENV HOME=/home/dev \
-    RUSTUP_HOME=/usr/local/rustup \
-    DISABLE_AUTOUPDATER=1 \
-    PATH=/home/dev/go/bin:/usr/local/go/bin:/home/dev/.cargo/bin:/home/dev/.local/bin:/home/dev/.local/share/mise/shims:/usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/local/bun-node-fallback-bin
+ENV DISABLE_AUTOUPDATER=1
 
 USER dev
-WORKDIR /home/dev
-
-CMD ["sleep", "infinity"]
 
 FROM slim
 

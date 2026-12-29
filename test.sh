@@ -1,7 +1,16 @@
 #!/bin/sh
 set -e
-code --version
 git --version
+command -v tinyproxy
+command -v socat
+test "$(id -u)" = 1000
+test "$PWD" = /home/dev
+zsh -ic 'test "$HISTSIZE" = 10000'
+touch ~/.write-test
+if [ "${1:-}" = base ]; then
+	exit
+fi
+code --version
 tmux -V
 gh --version
 mise --version
@@ -25,8 +34,4 @@ fi
 rg --version
 jq --version
 command -v vscode-tunnel
-command -v tinyproxy
-command -v socat
-test "$(id -u)" = 1000
 zsh -ic 'mise --version'
-touch ~/.write-test
