@@ -6,10 +6,15 @@ A Debian trixie development image for amd64 and arm64, with a VS Code tunnel ser
 ghcr.io/brhelwig-dev/dev-container:latest
 ghcr.io/brhelwig-dev/dev-container:slim
 ghcr.io/brhelwig-dev/dev-container:base
+ghcr.io/brhelwig-dev/dev-container:uv
+ghcr.io/brhelwig-dev/dev-container:go
+ghcr.io/brhelwig-dev/dev-container:rust
 ```
 
 `slim` leaves out `codex`, `opencode`, `gcloud`, `terraform` and `aws`. `base` has only `curl`,
-`git`, `zsh`, `socat` and `tinyproxy`. Each image is built on the smaller one.
+`git`, `zsh`, `socat` and `tinyproxy`. `latest` is built on `slim`, and `slim` on `base`. `uv` and
+`go` are `base` with that tool, and `rust` is `base` with Rust, `clippy`, `rustfmt` and
+`build-essential`.
 
 ## What it includes
 
@@ -93,8 +98,9 @@ directory is mounted as is, so the container can write to it only when your uid 
 
 An environment created by an older `devc` gets these limits after `devc rebuild`.
 
-A project's `.devcontainer/Containerfile` is built on top of `base`, or of the image set with
-`devc config image`. `base` has no VS Code tunnel. Start the file with:
+A project's `.devcontainer/Containerfile` is built on top of `base`, `uv`, `go` or `rust`,
+whichever its first line names, or of the image set with `devc config image`. None of the four
+has a VS Code tunnel. Start the file with:
 
 ```
 ARG BASE=ghcr.io/brhelwig-dev/dev-container:base
@@ -134,8 +140,8 @@ To keep the tunnel running, start it detached: `podman exec -d dev vscode-tunnel
 
 The [workflow](.github/workflows/build.yml) builds the image on amd64 and arm64 runners,
 runs [`test.sh`](test.sh) in the image, and with an empty home mounted. It pushes `latest`,
-`slim` and `base` from `main` and once a day, which also refreshes Debian packages, `claude`, `codex`,
+`slim`, `base`, `uv`, `go` and `rust` from `main` and once a day, which also refreshes Debian packages, `claude`, `codex`,
 `opencode`, `ansible`, `aws`, `code` and Rust. `claude`, `codex` and `opencode` stay at least
-14 days behind npm. The `uv`, `bun` and `golang` images are pinned in the
+14 days behind npm. The `uv`, `bun`, `golang` and `rust` images are pinned in the
 `Dockerfile`, and [Dependabot](.github/dependabot.yml) opens a monthly pull request when
 one has a new release.

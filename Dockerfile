@@ -1,6 +1,7 @@
-FROM ghcr.io/astral-sh/uv:0.13.1 AS uv
-FROM oven/bun:1.4.3-debian AS bun
-FROM golang:1.27.2-trixie AS go
+FROM ghcr.io/astral-sh/uv:0.14.0 AS uv-image
+FROM oven/bun:1.4.3-debian AS bun-image
+FROM golang:1.27.2-trixie AS go-image
+FROM rust:1.101.0-slim-trixie AS rust-image
 
 FROM debian:trixie-slim AS base
 
@@ -42,6 +43,29 @@ WORKDIR /home/dev
 
 CMD ["sleep", "infinity"]
 
+FROM base AS uv
+
+COPY --from=uv-image /uv /uvx /usr/local/bin/
+
+FROM base AS go
+
+COPY --from=go-image /usr/local/go /usr/local/go
+
+FROM base AS rust
+
+USER root
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends build-essential \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=rust-image /usr/local/cargo /usr/local/cargo
+COPY --from=rust-image --chown=1000:1000 /usr/local/rustup /usr/local/rustup
+
+USER dev
+
+RUN rustup component add clippy rustfmt
+
 FROM base AS slim
 
 USER root
@@ -79,9 +103,9 @@ RUN install -d -m 0755 /etc/apt/keyrings \
         mise \
     && rm -rf /var/lib/apt/lists/*
 
-COPY --from=uv /uv /uvx /usr/local/bin/
-COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
-COPY --from=go /usr/local/go /usr/local/go
+COPY --from=uv-image /uv /uvx /usr/local/bin/
+COPY --from=bun-image /usr/local/bin/bun /usr/local/bin/bun
+COPY --from=go-image /usr/local/go /usr/local/go
 
 RUN ln -s bun /usr/local/bin/bunx \
     && mkdir /usr/local/bun-node-fallback-bin \
