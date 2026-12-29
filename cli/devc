@@ -2,6 +2,7 @@
 set -eu
 
 raw_url=https://raw.githubusercontent.com/brhelwig-dev/dev-container/main
+image_repo=ghcr.io/brhelwig-dev/dev-container
 config_file=${XDG_CONFIG_HOME:-$HOME/.config}/devc/config
 data_dir=${XDG_DATA_HOME:-$HOME/.local/share}/devc
 egress=devcegress
@@ -134,8 +135,6 @@ load_env() {
 	container=devc-$name
 	proxy=devcproxy-$name
 	network=devcnet-$name
-	image=${DEVC_IMAGE:-$(conf_get image "$config_file")}
-	image=${image:-ghcr.io/brhelwig-dev/dev-container:latest}
 	run_args=$(conf_get run_args "$config_file")
 	runtime=$(conf_get runtime "$env_file")
 	case $runtime in
@@ -146,6 +145,21 @@ load_env() {
 	net=$(conf_get net "$env_file")
 	ports=$(conf_all port "$env_file")
 	withs=$(conf_all with "$env_file")
+	pick_image
+}
+
+has_containerfile() {
+	[ -n "$mount" ] && [ -f "$mount/.devcontainer/Containerfile" ]
+}
+
+pick_image() {
+	image=${DEVC_IMAGE:-$(conf_get image "$config_file")}
+	if [ -z "$image" ]; then
+		image=$image_repo:latest
+		if has_containerfile; then
+			image=$image_repo:base
+		fi
+	fi
 }
 
 require_env() {
@@ -262,7 +276,7 @@ prepare() {
 		;;
 	esac
 	run_image=$image
-	if [ -n "$mount" ] && [ -f "$mount/.devcontainer/Containerfile" ]; then
+	if has_containerfile; then
 		run_image=localhost/devc-$name
 		rt build --build-arg "BASE=$image" -t "$run_image" \
 			-f "$mount/.devcontainer/Containerfile" "$mount/.devcontainer" >&2
@@ -351,6 +365,7 @@ cmd_up() {
 		if [ -z "$no_mount" ]; then
 			mount_cwd
 		fi
+		pick_image
 	fi
 	case $(state) in
 	'')
@@ -496,6 +511,7 @@ cmd_rebuild() {
 	elif [ -n "$remount" ]; then
 		mount_cwd
 	fi
+	pick_image
 	apply_options
 	rt image pull "$image" >/dev/null || echo "devc: pull failed; using the local image" >&2
 	prepare

@@ -122,6 +122,20 @@ printf 'ARG BASE\nFROM ${BASE}\nENV CUSTOM=yes\n' >.devcontainer/Containerfile
 [ "$(inside 'echo $CUSTOM')" = yes ] || fail "a project Containerfile is used"
 pass "a project Containerfile is used"
 
+mkdir "$work/stub"
+printf '#!/bin/sh\necho "$*" >>"%s/log"\n' "$work" >"$work/stub/docker"
+chmod +x "$work/stub/docker"
+picked() {
+	: >"$work/log"
+	PATH="$work/stub:$PATH" DEVC_IMAGE='' DEVC_RUNTIME=docker XDG_DATA_HOME="$work/picked" "$devc" up
+	grep -o 'dev-container:[a-z]*' "$work/log" | sort -u
+}
+[ "$(picked)" = dev-container:base ] || fail "a project Containerfile gets the base image"
+pass "a project Containerfile gets the base image"
+cd "$work/b/app"
+[ "$(picked)" = dev-container:latest ] || fail "other projects get the latest image"
+pass "other projects get the latest image"
+
 "$devc" -n opt up --no-mount
 "$devc" -n opt stop
 case $("$runtime" inspect -f '{{.State.Status}}' devc-opt) in
