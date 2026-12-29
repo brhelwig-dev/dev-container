@@ -4,6 +4,27 @@ set -eu
 raw_url=https://raw.githubusercontent.com/brhelwig-dev/dev-container/main
 config_file=${XDG_CONFIG_HOME:-$HOME/.config}/devc/config
 data_dir=${XDG_DATA_HOME:-$HOME/.local/share}/devc
+egress=devcegress
+protected_paths='.git .githooks .vscode .devcontainer .claude .mcp.json .envrc mise.toml .mise.toml'
+default_hosts='github.com
+api.github.com
+codeload.github.com
+raw.githubusercontent.com
+objects.githubusercontent.com
+release-assets.githubusercontent.com
+registry.npmjs.org
+pypi.org
+files.pythonhosted.org
+releases.astral.sh
+crates.io
+index.crates.io
+static.crates.io
+static.rust-lang.org
+proxy.golang.org
+sum.golang.org
+nodejs.org
+mise.jdx.dev
+mise-versions.jdx.dev'
 
 usage() {
 	cat <<'EOF'
@@ -11,18 +32,26 @@ Usage: devc [COMMAND] [-n NAME] [OPTIONS]
 
 Commands:
   shell [CMD...]       Open zsh (or run CMD) in the environment, starting it first (default)
-  up [--no-mount]      Create or start the environment
+  up [OPTIONS]         Create or start the environment
+  allow [HOST...]      Let this environment reach HOST; without one, list hosts
   tunnel [-d]          Start the VS Code tunnel; -d runs it in the background
   stop                 Stop the environment
   rm [--purge] [-y]    Remove the container; --purge also deletes the home directory
-  rebuild [--no-mount|--remount]
+  rebuild [OPTIONS] [--remount]
                        Pull the image and create the container again; the home stays
   ls                   List environments
   config [KEY [VALUE]] Show or set runtime, image or run_args
   self-update          Install the latest devc
 
+Options for up and rebuild:
+  --net locked|open|none
+                       Reach only allowed hosts (default), everything or nothing
+  --port PORT          Open PORT on this computer's localhost; may repeat
+  --with DIR           Also mount DIR, read-only, at /workspaces/<dir>; may repeat
+  --no-mount           Do not mount the current directory
+
 NAME defaults to the current directory's name. A new environment mounts the
-current directory at /workspaces/<dir> unless --no-mount is given.
+current directory at /workspaces/<dir>.
 EOF
 }
 
@@ -34,6 +63,12 @@ die() {
 conf_get() {
 	if [ -f "$2" ]; then
 		sed -n "s/^$1=//p" "$2" | tail -n 1
+	fi
+}
+
+conf_all() {
+	if [ -f "$2" ]; then
+		sed -n "s/^$1=//p" "$2"
 	fi
 }
 
@@ -53,12 +88,28 @@ check_runtime() {
 	esac
 }
 
-mount_cwd() {
-	case $PWD in
+check_mount() {
+	case $1 in
 	*:* | *"
-"*) die "cannot mount a directory whose path has a colon or a newline; use --no-mount" ;;
+"*) die "cannot mount a directory whose path has a colon or a newline" ;;
 	esac
+	real=$(cd "$1" && pwd -P) || die "cannot open $1"
+	real_home=$(cd "$HOME" && pwd -P)
+	case $real_home/ in
+	"${real%/}"/*) die "refusing to mount $1, which holds your home directory" ;;
+	esac
+}
+
+mount_cwd() {
+	check_mount "$PWD"
 	mount=$PWD
+}
+
+append() {
+	if [ -n "$1" ]; then
+		printf '%s\n' "$1"
+	fi
+	printf '%s\n' "$2"
 }
 
 default_runtime() {
@@ -81,21 +132,27 @@ load_env() {
 	env_file=$env_dir/env
 	home=$env_dir/home
 	container=devc-$name
+	proxy=devcproxy-$name
+	network=devcnet-$name
 	image=${DEVC_IMAGE:-$(conf_get image "$config_file")}
 	image=${image:-ghcr.io/brhelwig-dev/dev-container:latest}
 	run_args=$(conf_get run_args "$config_file")
-	if [ -f "$env_file" ]; then
-		runtime=$(conf_get runtime "$env_file")
-		check_runtime "$runtime"
-		mount=$(conf_get mount "$env_file")
-	else
-		runtime=
-		mount=
-	fi
+	runtime=$(conf_get runtime "$env_file")
+	case $runtime in
+	podman | docker | container) ;;
+	*) runtime= ;;
+	esac
+	mount=$(conf_get mount "$env_file")
+	net=$(conf_get net "$env_file")
+	ports=$(conf_all port "$env_file")
+	withs=$(conf_all with "$env_file")
 }
 
 require_env() {
 	[ -f "$env_file" ] || die "no environment $name; run devc up"
+	if [ -z "$runtime" ]; then
+		runtime=$(default_runtime)
+	fi
 }
 
 rt() {
@@ -105,16 +162,111 @@ rt() {
 state() {
 	case $runtime in
 	container)
-		rt inspect "$container" 2>/dev/null | grep -o '"status" *: *"[a-z]*"' | head -n 1 | sed 's/.*"\([a-z]*\)"$/\1/'
+		rt inspect "${1:-$container}" 2>/dev/null | grep -o '"status" *: *"[a-z]*"' | head -n 1 | sed 's/.*"\([a-z]*\)"$/\1/'
 		;;
 	*)
-		rt inspect -f '{{.State.Status}}' "$container" 2>/dev/null || true
+		rt inspect -f '{{.State.Status}}' "${1:-$container}" 2>/dev/null || true
 		;;
 	esac
 }
 
 docker_on_linux() {
 	[ "$runtime" = docker ] && [ "$(uname -s)" = Linux ]
+}
+
+write_allow() {
+	mkdir -p "$env_dir/proxy"
+	{
+		printf '%s\n' "$default_hosts"
+		if [ -f "$env_dir/allow" ]; then
+			cat "$env_dir/allow"
+		fi
+	} >"$env_dir/proxy/allow"
+	cat >"$env_dir/proxy/tinyproxy.conf" <<'EOF'
+Port 8888
+Timeout 600
+MaxClients 200
+LogLevel Notice
+Filter "/etc/devc/allow"
+FilterType fnmatch
+FilterDefaultDeny Yes
+ConnectPort 443
+EOF
+	chmod 755 "$env_dir/proxy"
+	chmod 644 "$env_dir/proxy/allow" "$env_dir/proxy/tinyproxy.conf"
+}
+
+ensure_network() {
+	net_name=$1
+	shift
+	if ! rt network inspect "$net_name" >/dev/null 2>&1; then
+		rt network create "$@" "$net_name" >/dev/null
+	fi
+}
+
+start_proxy() {
+	ensure_network "$egress"
+	ensure_network "$network" --internal
+	case $(state "$proxy") in
+	running) return ;;
+	'') ;;
+	*)
+		rt start "$proxy" >/dev/null
+		return
+		;;
+	esac
+	write_allow
+	set -- -d --name "$proxy" --network "$egress" \
+		--cap-drop all --security-opt no-new-privileges \
+		-v "$env_dir/proxy:/etc/devc:ro"
+	for port in $ports; do
+		set -- "$@" -p "127.0.0.1:$port:$port"
+	done
+	# shellcheck disable=SC2016,SC2086
+	if ! rt run "$@" "$image" sh -c '
+		target=$1
+		shift
+		for port; do
+			socat "TCP-LISTEN:$port,fork,reuseaddr" "TCP:$target:$port" &
+		done
+		exec tinyproxy -d -c /etc/devc/tinyproxy.conf' sh "$container" $ports >/dev/null ||
+		! rt network connect "$network" "$proxy"; then
+		rt rm -f "$proxy" >/dev/null 2>&1 || true
+		die "cannot start the network proxy for $name"
+	fi
+}
+
+is_protected() {
+	[ -e "$mount/$1" ] && [ ! -L "$mount/$1" ]
+}
+
+has_proxy() {
+	rt run --rm --network none "$image" sh -c 'command -v tinyproxy socat' >/dev/null 2>&1
+}
+
+prepare() {
+	if [ -n "$mount" ]; then
+		check_mount "$mount"
+	fi
+	case $net in
+	locked)
+		[ "$runtime" != container ] || die "Apple container cannot limit the network; use podman or --net open"
+		if ! has_proxy; then
+			rt image pull "$image" >/dev/null || true
+			has_proxy || die "$image has no tinyproxy; use --net open or a newer image"
+		fi
+		;;
+	none)
+		[ "$runtime" != container ] || die "Apple container cannot turn the network off; use podman"
+		[ -z "$ports" ] || die "--port needs --net locked or --net open"
+		;;
+	esac
+	run_image=$image
+	if [ -n "$mount" ] && [ -f "$mount/.devcontainer/Containerfile" ]; then
+		run_image=localhost/devc-$name
+		rt build --build-arg "BASE=$image" -t "$run_image" \
+			-f "$mount/.devcontainer/Containerfile" "$mount/.devcontainer" >&2
+	fi
 }
 
 create() {
@@ -128,37 +280,108 @@ create() {
 	if [ "$runtime" = podman ]; then
 		set -- "$@" --userns=keep-id:uid=1000,gid=1000
 	fi
+	if [ "$runtime" != container ]; then
+		set -- "$@" --user 1000:1000 --cap-drop all --security-opt no-new-privileges
+	fi
+	case $net in
+	locked)
+		start_proxy
+		url=http://$proxy:8888
+		set -- "$@" --network "$network" -e NODE_USE_ENV_PROXY=1 \
+			-e "HTTP_PROXY=$url" -e "HTTPS_PROXY=$url" -e NO_PROXY=localhost,127.0.0.1 \
+			-e "http_proxy=$url" -e "https_proxy=$url" -e no_proxy=localhost,127.0.0.1
+		;;
+	none) set -- "$@" --network none ;;
+	open)
+		for port in $ports; do
+			set -- "$@" -p "127.0.0.1:$port:$port"
+		done
+		;;
+	esac
+	locked_paths=
 	if [ -n "$mount" ]; then
 		set -- "$@" -v "$mount:/workspaces/${mount##*/}"
+		for path in $protected_paths; do
+			if is_protected "$path"; then
+				set -- "$@" -v "$mount/$path:/workspaces/${mount##*/}/$path:ro"
+				locked_paths="$locked_paths $path"
+			fi
+		done
 	fi
+	while IFS= read -r dir; do
+		if [ -n "$dir" ]; then
+			set -- "$@" -v "$dir:/workspaces/${dir##*/}:ro"
+		fi
+	done <<EOF
+$withs
+EOF
+	printf '%s\n' "$locked_paths" >"$env_dir/locked"
 	# shellcheck disable=SC2086
-	rt run "$@" $run_args "$image" >/dev/null
+	rt run "$@" $run_args "$run_image" >/dev/null
 }
 
 write_env() {
 	mkdir -p "$env_dir"
-	printf 'runtime=%s\nmount=%s\n' "$runtime" "$mount" >"$env_file"
+	{
+		printf 'runtime=%s\nmount=%s\nnet=%s\n' "$runtime" "$mount" "$net"
+		printf '%s\n' "$ports" | sed '/^$/d; s/^/port=/'
+		printf '%s\n' "$withs" | sed '/^$/d; s/^/with=/'
+	} >"$env_file.tmp"
+	mv "$env_file.tmp" "$env_file"
+}
+
+apply_options() {
+	net=${opt_net:-${net:-locked}}
+	ports=${opt_ports:-$ports}
+	withs=${opt_withs:-$withs}
+	while IFS= read -r dir; do
+		if [ -n "$dir" ] && [ "${dir##*/}" = "${mount##*/}" ]; then
+			die "--with $dir has the same name as the mounted project"
+		fi
+	done <<EOF
+$withs
+EOF
 }
 
 cmd_up() {
-	if [ ! -f "$env_file" ]; then
+	new=
+	if [ -z "$runtime" ]; then
+		new=1
 		runtime=$(default_runtime)
 		if [ -z "$no_mount" ]; then
 			mount_cwd
 		fi
-		write_env
 	fi
 	case $(state) in
-	'') create ;;
-	running) ;;
-	*) rt start "$container" >/dev/null ;;
+	'')
+		apply_options
+		prepare
+		write_env
+		create
+		return
+		;;
 	esac
+	if [ -n "$new" ]; then
+		write_env
+	fi
+	if [ -n "$opt_net$opt_ports$opt_withs" ]; then
+		die "$name already exists; use devc rebuild to change its options"
+	fi
+	if [ -z "$net" ]; then
+		echo "devc: $name was created without the sandbox limits; run devc rebuild to add them" >&2
+	fi
+	if [ "$net" = locked ]; then
+		start_proxy
+	fi
+	if [ "$(state)" != running ]; then
+		rt start "$container" >/dev/null
+	fi
 }
 
 cmd_shell() {
 	cmd_up
 	tty=-i
-	if [ -t 0 ]; then
+	if [ -t 0 ] && [ -t 1 ]; then
 		tty=-it
 	fi
 	if [ $# -eq 0 ]; then
@@ -169,11 +392,32 @@ cmd_shell() {
 	else
 		set -- "$container" "$@"
 	fi
-	exec "$runtime" exec "$tty" "$@"
+	status=0
+	"$runtime" exec "$tty" "$@" || status=$?
+	warn_unlocked
+	exit "$status"
+}
+
+warn_unlocked() {
+	if [ -z "$mount" ] || [ ! -f "$env_dir/locked" ]; then
+		return
+	fi
+	locked_paths="$(cat "$env_dir/locked") "
+	for path in $protected_paths; do
+		case $locked_paths in
+		*" $path "*) continue ;;
+		esac
+		if [ -e "$mount/$path" ] || [ -L "$mount/$path" ]; then
+			echo "devc: code in the sandbox can change $path; check it before you use $mount, then run devc rebuild" >&2
+		fi
+	done
 }
 
 cmd_tunnel() {
 	cmd_up
+	case $net in
+	locked | none) die "the tunnel needs an open network; run devc rebuild --net open" ;;
+	esac
 	if [ -n "$detach" ]; then
 		rt exec -d "$container" vscode-tunnel
 	else
@@ -184,11 +428,44 @@ cmd_tunnel() {
 cmd_stop() {
 	require_env
 	rt stop "$container" >/dev/null
+	if [ -n "$(state "$proxy")" ]; then
+		rt stop -t 1 "$proxy" >/dev/null
+	fi
 }
 
 remove_container() {
-	if [ -n "$(state)" ]; then
-		rt rm -f "$container" >/dev/null
+	for c in "$container" "$proxy"; do
+		if [ -n "$(state "$c")" ]; then
+			rt rm -f "$c" >/dev/null
+		fi
+	done
+	if [ "$runtime" != container ] && rt network inspect "$network" >/dev/null 2>&1; then
+		rt network rm "$network" >/dev/null
+	fi
+}
+
+cmd_allow() {
+	require_env
+	if [ $# -eq 0 ]; then
+		write_allow
+		cat "$env_dir/proxy/allow"
+		if [ -n "$(state "$proxy")" ]; then
+			rt logs "$proxy" 2>&1 | sed -n 's/.*filtered domain "\(.*\)".*/blocked: \1/p' | sort -u
+		fi
+		return
+	fi
+	for host; do
+		case $host in
+		*[!A-Za-z0-9.*-]* | [!A-Za-z0-9*]* | *.) die "$host is not a host name" ;;
+		*[A-Za-z0-9].*) ;;
+		\*.*[A-Za-z0-9].*) ;;
+		*) die "$host is not a host name" ;;
+		esac
+	done
+	printf '%s\n' "$@" >>"$env_dir/allow"
+	write_allow
+	if [ "$(state "$proxy")" = running ]; then
+		rt kill -s USR1 "$proxy" >/dev/null
 	fi
 }
 
@@ -219,8 +496,10 @@ cmd_rebuild() {
 	elif [ -n "$remount" ]; then
 		mount_cwd
 	fi
-	write_env
+	apply_options
 	rt image pull "$image" >/dev/null || echo "devc: pull failed; using the local image" >&2
+	prepare
+	write_env
 	remove_container
 	create
 }
@@ -262,16 +541,26 @@ cmd_self_update() {
 	DEVC_INSTALL_DIR=$dir sh -c "$script"
 }
 
-cmd=shell
-case ${1:-} in
-'' | -*) ;;
-*)
-	cmd=$1
-	shift
-	;;
-esac
+find_name() {
+	base=$(basename "$PWD" | tr '[:upper:]' '[:lower:]' | tr -c '[:lower:][:digit:]\n-' '-')
+	name=$(printf '%s\n' "$base" | cut -c 1-20)
+	if [ -n "$remount" ] || owns_name; then
+		return
+	fi
+	name=$(printf '%s\n' "$base" | cut -c 1-15)-$(printf '%s' "$PWD" | cksum | cut -c 1-4)
+	owns_name || die "environment $name belongs to another directory; use -n NAME"
+}
 
+owns_name() {
+	owner=$(conf_get mount "$data_dir/$name/env")
+	[ -z "$owner" ] || [ "$owner" = "$PWD" ]
+}
+
+cmd=
 name=
+opt_net=
+opt_ports=
+opt_withs=
 no_mount=
 remount=
 purge=
@@ -282,6 +571,27 @@ while [ $# -gt 0 ]; do
 	-n)
 		[ $# -ge 2 ] || die "-n needs a name"
 		name=$2
+		shift 2
+		;;
+	--net)
+		case ${2:-} in
+		locked | open | none) opt_net=$2 ;;
+		*) die "--net needs locked, open or none" ;;
+		esac
+		shift 2
+		;;
+	--port)
+		case ${2:-} in
+		'' | *[!0-9]*) die "--port needs a port number" ;;
+		esac
+		opt_ports=$(append "$opt_ports" "$2")
+		shift 2
+		;;
+	--with)
+		[ -d "${2:-}" ] || die "--with needs a directory"
+		dir=$(cd "$2" && pwd)
+		check_mount "$dir"
+		opt_withs=$(append "$opt_withs" "$dir")
 		shift 2
 		;;
 	--no-mount) no_mount=1 && shift ;;
@@ -295,17 +605,22 @@ while [ $# -gt 0 ]; do
 		break
 		;;
 	-*) die "unknown option $1" ;;
-	*) break ;;
+	*)
+		[ -z "$cmd" ] || break
+		cmd=$1
+		shift
+		;;
 	esac
 done
+cmd=${cmd:-shell}
 
 case $cmd in
-shell | config) ;;
+shell | config | allow) ;;
 *) [ $# -eq 0 ] || die "unexpected argument $1" ;;
 esac
 
 if [ -z "$name" ]; then
-	name=$(basename "$PWD" | tr '[:upper:]' '[:lower:]' | tr -c '[:lower:][:digit:]\n-' '-' | cut -c 1-20)
+	find_name
 fi
 case $name in
 '' | *[!a-z0-9-]*) die "name must use only a-z, 0-9 and -" ;;
@@ -316,6 +631,7 @@ load_env
 case $cmd in
 shell) cmd_shell "$@" ;;
 up) cmd_up ;;
+allow) cmd_allow "$@" ;;
 tunnel) cmd_tunnel ;;
 stop) cmd_stop ;;
 rm) cmd_rm ;;
