@@ -25,6 +25,8 @@ fi
 rg --version
 jq --version
 command -v vscode-tunnel
+command -v tinyproxy
+command -v socat
 test "$(id -u)" = 1000
 zsh -ic 'mise --version'
 touch ~/.write-test

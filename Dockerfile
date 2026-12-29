@@ -21,7 +21,8 @@ RUN apt-get update \
         podman \
         procps \
         ripgrep \
-        sudo \
+        socat \
+        tinyproxy-bin \
         tmux \
         unzip \
         vim \
@@ -53,7 +54,7 @@ COPY --from=golang:1.27.2-bookworm /usr/local/go /usr/local/go
 RUN ln -s bun /usr/local/bin/bunx \
     && mkdir /usr/local/bun-node-fallback-bin \
     && ln -s /usr/local/bin/bun /usr/local/bun-node-fallback-bin/node \
-    && BUN_INSTALL=/usr/local bun install -g @anthropic-ai/claude-code@latest
+    && BUN_INSTALL=/usr/local bun install -g --minimum-release-age=1209600 @anthropic-ai/claude-code@latest
 
 RUN UV_TOOL_DIR=/usr/local/share/uv/tools \
     UV_TOOL_BIN_DIR=/usr/local/bin \
@@ -76,7 +77,6 @@ RUN RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo \
 COPY vscode-tunnel /usr/local/bin/vscode-tunnel
 
 RUN useradd --create-home --uid 1000 --shell /usr/bin/zsh dev \
-    && echo 'dev ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/dev \
     && printf '%s\n' \
         '[[ -o interactive && ! -e ~/.zshrc ]] && : >> ~/.zshrc 2>/dev/null' \
         > /etc/zsh/zshenv \
@@ -117,7 +117,7 @@ RUN export HOME=/root \
         terraform \
     && rm -rf /var/lib/apt/lists/*
 
-RUN HOME=/root BUN_INSTALL=/usr/local bun install -g \
+RUN HOME=/root BUN_INSTALL=/usr/local bun install -g --minimum-release-age=1209600 \
         @openai/codex@latest \
         opencode-ai@latest
 

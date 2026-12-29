@@ -38,7 +38,7 @@ jobs:
           git checkout -q FETCH_HEAD
 
       - name: Shellcheck
-        run: shellcheck cli/devc cli/install.sh
+        run: shellcheck cli/devc cli/install.sh cli/test-devc.sh
 
       - name: Build
         env:
@@ -76,6 +76,13 @@ jobs:
           cli/devc shell -n ci test -f /home/dev/x
           cli/devc rm -n ci --purge -y
           test ! -e ~/.local/share/devc/ci
+
+      - name: Test the devc sandbox
+        run: |
+          docker tag "$SLIM" localhost/devc-sandbox
+          docker save localhost/devc-sandbox | podman load
+          DEVC_IMAGE=localhost/devc-sandbox DEVC_RUNTIME=podman cli/test-devc.sh
+          DEVC_IMAGE=localhost/devc-sandbox DEVC_RUNTIME=docker cli/test-devc.sh
 
       - name: Push
         if: github.event_name != 'pull_request'

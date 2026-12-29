@@ -13,7 +13,7 @@ ghcr.io/brhelwig-dev/dev-container:slim
 
 | Tool | Source |
 |---|---|
-| `git`, `tmux`, `zsh`, `vim`, `nano`, `htop`, `jq`, `rg`, `fd`, `build-essential`, `podman`, `ssh` | Debian packages |
+| `git`, `tmux`, `zsh`, `vim`, `nano`, `htop`, `jq`, `rg`, `fd`, `build-essential`, `podman`, `ssh`, `socat`, `tinyproxy` | Debian packages |
 | `gh` | [GitHub CLI apt repository](https://github.com/cli/cli/blob/trunk/docs/install_linux.md) |
 | `mise` | [mise apt repository](https://mise.jdx.dev/installing-mise.html#apt) |
 | `gcloud` | [Google Cloud apt repository](https://cloud.google.com/sdk/docs/install#deb) |
@@ -45,14 +45,24 @@ mounts the directory at `/workspaces/<dir>`, and opens zsh there.
 | Command | Does |
 |---|---|
 | `devc` or `devc shell [CMD...]` | Opens zsh, or runs `CMD`, starting the environment first |
-| `devc up [--no-mount]` | Creates or starts the environment; `--no-mount` skips the directory mount |
+| `devc up [OPTIONS]` | Creates or starts the environment |
+| `devc allow [HOST...]` | Lets the environment reach `HOST`; without one, lists allowed and blocked hosts |
 | `devc tunnel [-d]` | Starts the VS Code tunnel; `-d` runs it in the background after the first login |
 | `devc stop` | Stops the environment |
 | `devc rm [--purge] [-y]` | Removes the container; `--purge` also deletes its home directory |
-| `devc rebuild [--no-mount\|--remount]` | Pulls the image and creates the container again; the home stays |
+| `devc rebuild [OPTIONS] [--remount]` | Pulls the image and creates the container again; the home stays |
 | `devc ls` | Lists environments |
 | `devc config [KEY [VALUE]]` | Shows or sets `runtime`, `image` or `run_args` |
 | `devc self-update` | Installs the latest `devc` |
+
+`up` and `rebuild` take these options, and `rebuild` keeps the earlier ones you leave out:
+
+| Option | Does |
+|---|---|
+| `--net locked\|open\|none` | Reaches only allowed hosts (the default), everything, or nothing |
+| `--port PORT` | Opens `PORT` on this computer's localhost; the server inside must listen on `0.0.0.0` |
+| `--with DIR` | Also mounts `DIR`, read-only, at `/workspaces/<dir>` |
+| `--no-mount` | Skips the directory mount |
 
 `-n NAME` selects another environment. Each environment has its own home directory in
 `~/.local/share/devc/<name>/home`, mounted at `/home/dev`. Mounts are fixed when the
@@ -66,6 +76,27 @@ container 1 GiB of memory by default, so set for example
 
 With Docker on Linux, `devc` makes uid 1000 the owner of the home directory. Your project
 directory is mounted as is, so the container can write to it only when your uid is 1000.
+
+### Limits
+
+- The container has no `sudo` and no capabilities.
+- `.git`, `.githooks`, `.vscode`, `.devcontainer`, `.claude`, `.mcp.json`, `.envrc`,
+  `mise.toml` and `.mise.toml` are read-only inside, so commit from the host. `devc` warns
+  when one of them appears after the environment was created.
+- `devc` refuses to mount your home directory or anything above it.
+- `devc tunnel` needs `--net open`.
+- Apple `container` has only the read-only mounts, and needs `--net open`.
+- With Docker, a locked environment can still reach services on the host that listen on
+  all addresses.
+
+An environment created by an older `devc` gets these limits after `devc rebuild`.
+
+A project's `.devcontainer/Containerfile` is built on top of the image. Start it with:
+
+```
+ARG BASE=ghcr.io/brhelwig-dev/dev-container:latest
+FROM ${BASE}
+```
 
 ## Run
 
@@ -101,6 +132,7 @@ To keep the tunnel running, start it detached: `podman exec -d dev vscode-tunnel
 The [workflow](.github/workflows/build.yml) builds the image on amd64 and arm64 runners,
 runs [`test.sh`](test.sh) in the image, and with an empty home mounted. It pushes `latest`
 and `slim` from `main` and once a day, which also refreshes Debian packages, `claude`, `codex`,
-`opencode`, `ansible`, `aws`, `code` and Rust. The `uv`, `bun` and `golang` images are pinned in the
+`opencode`, `ansible`, `aws`, `code` and Rust. `claude`, `codex` and `opencode` stay at least
+14 days behind npm. The `uv`, `bun` and `golang` images are pinned in the
 `Dockerfile`, and [Dependabot](.github/dependabot.yml) opens a monthly pull request when
 one has a new release.
