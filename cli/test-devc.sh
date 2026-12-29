@@ -4,9 +4,11 @@ set -eu
 devc=$(cd "$(dirname "$0")" && pwd)/devc
 runtime=${DEVC_RUNTIME:?}
 work=$(mktemp -d)
-export HOME="$work/home"
+mkdir "$work/bin" "$work/home"
+printf '#!/bin/sh\nHOME="%s" exec "%s" "$@"\n' "$HOME" "$(command -v "$runtime")" >"$work/bin/$runtime"
+chmod +x "$work/bin/$runtime"
+export PATH="$work/bin:$PATH" HOME="$work/home"
 unset XDG_CONFIG_HOME XDG_DATA_HOME
-mkdir "$HOME"
 
 fail() {
 	echo "FAIL: $*" >&2

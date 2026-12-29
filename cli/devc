@@ -241,7 +241,7 @@ is_protected() {
 }
 
 has_proxy() {
-	rt run --rm --network none "$image" sh -c 'command -v tinyproxy socat' >/dev/null 2>&1
+	rt run --rm --network none "$image" sh -c 'command -v tinyproxy && command -v socat' >/dev/null
 }
 
 prepare() {
@@ -251,7 +251,7 @@ prepare() {
 	case $net in
 	locked)
 		[ "$runtime" != container ] || die "Apple container cannot limit the network; use podman or --net open"
-		if ! has_proxy; then
+		if ! has_proxy 2>/dev/null; then
 			rt image pull "$image" >/dev/null || true
 			has_proxy || die "$image has no tinyproxy; use --net open or a newer image"
 		fi
