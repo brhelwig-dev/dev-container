@@ -1,0 +1,18 @@
+#!/bin/sh
+set -eu
+umask 077
+dir=/tmp/rex-listen
+mkdir -p "$dir"
+printf '%s\n' "$1" >"$dir/authorized_keys"
+if [ ! -f "$dir/host_key" ]; then
+	ssh-keygen -q -t ed25519 -N '' -f "$dir/host_key" </dev/null
+fi
+REX_WORKDIR=${2:-$HOME}
+export REX_WORKDIR
+export -p >"$dir/env"
+exec /usr/sbin/sshd -D -p 2222 -f /dev/null \
+	-o "HostKey=$dir/host_key" \
+	-o "AuthorizedKeysFile=$dir/authorized_keys" \
+	-o StrictModes=no \
+	-o PidFile=none \
+	-o "ForceCommand=. $dir/env; cd \"\$REX_WORKDIR\"; exec zsh -l \${SSH_ORIGINAL_COMMAND:+-c \"\$SSH_ORIGINAL_COMMAND\"}"

@@ -12,7 +12,7 @@ ghcr.io/brhelwig-dev/dev-container:rust
 ```
 
 `slim` leaves out `codex`, `opencode`, `gcloud`, `terraform` and `aws`. `base` has only `curl`,
-`git`, `zsh`, `socat` and `tinyproxy`. `latest` is built on `slim`, and `slim` on `base`. `uv` and
+`git`, `zsh`, `socat`, `tinyproxy` and `rex`. `latest` is built on `slim`, and `slim` on `base`. `uv` and
 `go` are `base` with that tool, and `rust` is `base` with Rust, `clippy`, `rustfmt` and
 `build-essential`.
 
@@ -26,6 +26,7 @@ ghcr.io/brhelwig-dev/dev-container:rust
 | `gcloud` | [Google Cloud apt repository](https://cloud.google.com/sdk/docs/install#deb) |
 | `terraform` | [HashiCorp apt repository](https://developer.hashicorp.com/terraform/install) |
 | `aws` | [AWS CLI v2 installer](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) |
+| `rex` | [Rex apt repository](https://www.superlogical.com/rex/docs/linux/installation) |
 | `uv`, `uvx` | [`ghcr.io/astral-sh/uv`](https://github.com/astral-sh/uv) |
 | `bun`, `bunx` | [`oven/bun`](https://hub.docker.com/r/oven/bun) |
 | `claude`, `codex`, `opencode` | npm, through `bun install -g` |
@@ -55,6 +56,7 @@ mounts the directory at `/workspaces/<dir>`, and opens zsh there.
 | `devc up [OPTIONS]` | Creates or starts the environment |
 | `devc allow [HOST...]` | Lets the environment reach `HOST`; without one, lists allowed and blocked hosts |
 | `devc tunnel [-d]` | Starts the VS Code tunnel; `-d` runs it in the background after the first login |
+| `devc rex [off]` | Lets the Rex app on this computer connect to the environment, see below |
 | `devc stop` | Stops the environment |
 | `devc rm [--purge] [-y]` | Removes the container; `--purge` also deletes its home directory |
 | `devc rebuild [OPTIONS] [--remount]` | Pulls the image and creates the container again; the home stays |
@@ -83,6 +85,23 @@ container 1 GiB of memory by default, so set for example
 
 With Docker on Linux, `devc` makes uid 1000 the owner of the home directory. Your project
 directory is mounted as is, so the container can write to it only when your uid is 1000.
+
+### Rex
+
+`devc rex` runs a [Rex](https://www.superlogical.com/rex/docs/what-is-rex) server for the
+environment. The first time, it prints an `Include` line for `~/.ssh/config`. Then choose
+**Add Remote Host** in Rex for Mac and enter `ssh://devc-<name>`. Each tab is a shell in the
+sandbox. `devc up` and `devc rebuild` keep Rex on until `devc rex off`.
+
+The server runs in its own container, `devcrex-<name>`, which has no mounts and opens no
+port. Sandbox code cannot reach it, so it cannot use `rex open`, port forwards or the app's
+actions on your computer. The server sees only the terminal's output, and drops anything in
+it that sets the clipboard, sends a notification or links to something other than a web page.
+
+- It needs the locked network, and Podman or Docker.
+- Sessions come back after `devc stop`, but not after `devc rebuild`.
+- Files you drop on a tab, Rex's port forwards and commands you start with `rex new -- CMD`
+  go to the server's container, not the sandbox. Use the project folder and `--port` instead.
 
 ### Limits
 

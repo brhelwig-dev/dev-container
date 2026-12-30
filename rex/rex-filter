@@ -1,0 +1,64 @@
+#!/usr/bin/perl
+use strict;
+use warnings;
+
+my $osc = qr/\A(?:(?:0|1|2|4|10|11|12|17|19|104|110|111|112|117|119|133)(?:;|\z)|8;[^;]*;(?:https?:|\z))/;
+my $dcs = qr/\A(?:\$q|\+q)/;
+my $limit = 65536;
+my ($state, $body) = ('text', '');
+
+sub finish {
+	return '' if length $body > $limit || $body =~ /[\x00-\x1f\x7f]/;
+	return "\e]$body\e\\" if $state eq ']' && $body =~ $osc;
+	return "\eP$body\e\\" if $state eq 'P' && $body =~ $dcs;
+	return '';
+}
+
+sub filter {
+	my $out = '';
+	for ($_[0]) {
+		while ((pos($_) // 0) < length) {
+			if ($state eq 'text') {
+				if (/\G[^\e\xc2]+/gc) { $out .= $& }
+				elsif (/\G\e/gc) { $state = 'esc' }
+				elsif (/\G\xc2/gc) { $state = 'wide' }
+			} elsif ($state eq 'wide') {
+				$out .= "\xc2$1" if /\G([\xa0-\xbf])/gc;
+				/\G[\x80-\x9f]/gc;
+				$state = 'text';
+			} elsif ($state eq 'esc') {
+				if (/\G([\]PX^_])/gc) { ($state, $body) = ($1, '') }
+				elsif (/\G[\x00-\x1f\x7f]/gc) { }
+				elsif (/\G([\x20-\x7e])/gc) { $out .= "\e$1"; $state = 'text' }
+				else { $state = 'text' }
+			} elsif ($state =~ /end\z/) {
+				$state =~ s/end\z//;
+				if (/\G\\/gc) { $out .= finish(); $state = 'text' }
+				else { $state = 'esc' }
+			} elsif (/\G[^\a\e\x18\x1a]+/gc) {
+				$body .= $& if length $body <= $limit;
+			} elsif (/\G\a/gc) {
+				if ($state eq ']') { $out .= finish(); $state = 'text' }
+				else { $body .= "\a" if length $body <= $limit }
+			} elsif (/\G\e/gc) {
+				$state .= 'end';
+			} else {
+				/\G./gcs;
+				$state = 'text';
+			}
+		}
+	}
+	return $out;
+}
+
+binmode STDIN;
+binmode STDOUT;
+$SIG{$_} = 'IGNORE' for qw(INT QUIT TSTP);
+while (sysread STDIN, my $in, 65536) {
+	my $out = filter($in);
+	while (length $out) {
+		my $n = syswrite STDOUT, $out;
+		exit 1 unless defined $n;
+		substr($out, 0, $n) = '';
+	}
+}

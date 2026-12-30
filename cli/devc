@@ -36,6 +36,7 @@ Commands:
   up [OPTIONS]         Create or start the environment
   allow [HOST...]      Let this environment reach HOST; without one, list hosts
   tunnel [-d]          Start the VS Code tunnel; -d runs it in the background
+  rex [off]            Let the Rex app on this computer connect; off undoes it
   stop                 Stop the environment
   rm [--purge] [-y]    Remove the container; --purge also deletes the home directory
   rebuild [OPTIONS] [--remount]
@@ -134,6 +135,7 @@ load_env() {
 	home=$env_dir/home
 	container=devc-$name
 	proxy=devcproxy-$name
+	rex=devcrex-$name
 	network=devcnet-$name
 	run_args=$(conf_get run_args "$config_file")
 	runtime=$(conf_get runtime "$env_file")
@@ -252,6 +254,29 @@ start_proxy() {
 	fi
 }
 
+start_rex() {
+	[ -f "$env_dir/ssh_config" ] || return 0
+	if [ "$net" != locked ]; then
+		echo "devc: Rex is off for $name; it needs --net locked" >&2
+		return
+	fi
+	case $(state "$rex") in
+	running) ;;
+	'')
+		rt run -d --name "$rex" --network "$network" \
+			--cap-drop all --security-opt no-new-privileges \
+			--user rexdev -e HOME=/home/rexdev -e "REX_TARGET=$container" "$image" \
+			sh -c 'cd; rex server run & wait' >/dev/null
+		;;
+	*) rt start "$rex" >/dev/null ;;
+	esac
+	workdir=
+	if [ -n "$mount" ]; then
+		workdir=/workspaces/${mount##*/}
+	fi
+	rt exec -d "$container" rex-listen "$(rt exec "$rex" rex-ssh key)" "$workdir"
+}
+
 is_protected() {
 	[ -e "$mount/$1" ] && [ ! -L "$mount/$1" ]
 }
@@ -334,6 +359,7 @@ EOF
 	printf '%s\n' "$locked_paths" >"$env_dir/locked"
 	# shellcheck disable=SC2086
 	rt run "$@" $run_args "$run_image" >/dev/null
+	start_rex
 }
 
 write_env() {
@@ -393,6 +419,7 @@ cmd_up() {
 	if [ "$(state)" != running ]; then
 		rt start "$container" >/dev/null
 	fi
+	start_rex
 }
 
 cmd_shell() {
@@ -442,16 +469,62 @@ cmd_tunnel() {
 	fi
 }
 
+cmd_rex() {
+	case $# in
+	0) ;;
+	1)
+		[ "$1" = off ] || die "usage: devc rex [off]"
+		require_env
+		rm -f "$env_dir/ssh_config"
+		if [ -n "$(state "$rex")" ]; then
+			rt rm -f "$rex" >/dev/null
+		fi
+		return
+		;;
+	*) die "usage: devc rex [off]" ;;
+	esac
+	cmd_up
+	[ "$net" = locked ] || die "Rex needs a locked network; run devc rebuild --net locked"
+	if ! rt exec "$container" sh -c 'command -v rex-listen' >/dev/null 2>&1 ||
+		! rt run --rm --network none "$image" sh -c 'command -v rex-ssh' >/dev/null 2>&1; then
+		die "the image of $name has no Rex; run devc rebuild"
+	fi
+	key=$data_dir/rex_key
+	if [ ! -f "$key" ]; then
+		ssh-keygen -q -t ed25519 -N '' -C devc -f "$key"
+	fi
+	cat >"$env_dir/ssh_config" <<EOF
+Host $container
+  User rexdev
+  IdentityFile "$key"
+  IdentitiesOnly yes
+  IdentityAgent none
+  ForwardAgent no
+  ForwardX11 no
+  StrictHostKeyChecking no
+  UserKnownHostsFile /dev/null
+  LogLevel ERROR
+  ProxyCommand "$(command -v "$runtime")" exec -i $rex rex-ssh connect "$(cat "$key.pub")"
+EOF
+	start_rex
+	if ! ssh -G "$container" 2>/dev/null | grep -q '^proxycommand .*rex-ssh'; then
+		printf 'Put this line at the top of ~/.ssh/config, once:\n  Include "%s/*/ssh_config"\n' "$data_dir"
+	fi
+	echo "In Rex, choose Add Remote Host and enter ssh://$container"
+}
+
 cmd_stop() {
 	require_env
 	rt stop "$container" >/dev/null
-	if [ -n "$(state "$proxy")" ]; then
-		rt stop -t 1 "$proxy" >/dev/null
-	fi
+	for c in "$rex" "$proxy"; do
+		if [ -n "$(state "$c")" ]; then
+			rt stop -t 1 "$c" >/dev/null
+		fi
+	done
 }
 
 remove_container() {
-	for c in "$container" "$proxy"; do
+	for c in "$container" "$rex" "$proxy"; do
 		if [ -n "$(state "$c")" ]; then
 			rt rm -f "$c" >/dev/null
 		fi
@@ -633,7 +706,7 @@ done
 cmd=${cmd:-shell}
 
 case $cmd in
-shell | config | allow) ;;
+shell | config | allow | rex) ;;
 *) [ $# -eq 0 ] || die "unexpected argument $1" ;;
 esac
 
@@ -651,6 +724,7 @@ shell) cmd_shell "$@" ;;
 up) cmd_up ;;
 allow) cmd_allow "$@" ;;
 tunnel) cmd_tunnel ;;
+rex) cmd_rex "$@" ;;
 stop) cmd_stop ;;
 rm) cmd_rm ;;
 rebuild) cmd_rebuild ;;

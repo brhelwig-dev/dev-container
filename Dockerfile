@@ -23,7 +23,25 @@ RUN apt-get update \
     && locale-gen \
     && rm -rf /var/lib/apt/lists/*
 
+RUN curl -fsSL https://pkgs.superlogical.com/rex/keys/rex-archive-keyring.gpg \
+        -o /usr/share/keyrings/rex-archive-keyring.gpg \
+    && echo "deb [signed-by=/usr/share/keyrings/rex-archive-keyring.gpg] https://pkgs.superlogical.com/rex/apt stable main" \
+        > /etc/apt/sources.list.d/rex.list \
+    && printf '%s\n' \
+        'Package: rex' \
+        'Pin: origin pkgs.superlogical.com' \
+        'Pin-Priority: 1001' \
+        > /etc/apt/preferences.d/rex \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends \
+        openssh-server \
+        rex \
+    && rm -rf /var/lib/apt/lists/* /etc/ssh/ssh_host_*
+
+COPY rex/ /usr/local/bin/
+
 RUN useradd --create-home --uid 1000 --shell /usr/bin/zsh dev \
+    && useradd --create-home --uid 1001 --shell /usr/local/bin/rex-shell rexdev \
     && printf '%s\n' \
         '[[ -o interactive && ! -e ~/.zshrc ]] && : >> ~/.zshrc 2>/dev/null' \
         > /etc/zsh/zshenv \

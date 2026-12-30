@@ -3,6 +3,7 @@ set -e
 git --version
 command -v tinyproxy
 command -v socat
+rex version
 test "$(id -u)" = 1000
 test "$PWD" = /home/dev
 zsh -ic 'test "$HISTSIZE" = 10000'
