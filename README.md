@@ -50,6 +50,9 @@ curl -fsSL https://raw.githubusercontent.com/brhelwig-dev/dev-container/main/cli
 Run `devc` in a project directory. It creates an environment named after the directory,
 mounts the directory at `/workspaces/<dir>`, and opens zsh there.
 
+Outside a git repository, `devc` opens the `default` environment instead, which mounts nothing.
+`devc -n NAME` mounts a directory that is not in a repository.
+
 | Command | Does |
 |---|---|
 | `devc` or `devc shell [CMD...]` | Opens zsh, or runs `CMD`, starting the environment first |

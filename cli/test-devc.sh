@@ -104,6 +104,7 @@ inside 'curl -fsS -m 30 -o /dev/null https://registry.npmjs.org/is-odd' || fail 
 pass "the proxy restarts"
 
 cd "$work/b/app"
+git init -q .
 echo b >which
 [ "$(inside 'cat which')" = b ] || fail "same-named directories stay apart"
 pass "same-named directories stay apart"
@@ -156,6 +157,7 @@ refute "devc rex off works" "$runtime" inspect devcrex-rex
 
 mkdir "$work/a/custom"
 cd "$work/a/custom"
+git init -q .
 mkdir .devcontainer
 # shellcheck disable=SC2016
 printf 'ARG BASE\nFROM ${BASE}\nENV CUSTOM=yes\n' >.devcontainer/Containerfile
@@ -197,6 +199,26 @@ mkdir -p "$HOME/.local/share/devc/broken"
 "$devc" rm -n broken --purge -y || fail "rm removes a broken environment"
 pass "a broken environment can be listed and removed"
 cd "$HOME"
-refute "the home directory is refused" "$devc" up
+refute "the home directory is refused" "$devc" -n home up
 cd /
-refute "/ is refused" "$devc" up
+refute "/ is refused" "$devc" -n root up
+
+mkdir -p "$work/plain" "$work/c/default/sub"
+cd "$work/plain"
+inside 'touch ~/standing'
+cd "$HOME"
+inside 'test -f ~/standing && [ ! -e /workspaces ]' || fail "folders outside a repository share default"
+pass "folders outside a repository share default"
+refute "default has the allowed hosts only" inside 'curl -fsS -m 10 https://rubygems.org'
+cd "$work/c/default"
+git init -q .
+chmod -R a+rwX "$work/c"
+refute "a repository named default stays apart" inside 'test -f ~/standing'
+inside 'test -d /workspaces/default/.git' || fail "a repository named default is mounted"
+cd sub
+inside 'test -d /workspaces/sub' || fail "a folder inside a repository is mounted"
+pass "a folder inside a repository is mounted"
+cd "$work/plain"
+"$devc" -n plain up
+inside 'test -d /workspaces/plain' || fail "a folder keeps the environment made for it"
+pass "a folder keeps the environment made for it"

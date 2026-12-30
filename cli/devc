@@ -52,8 +52,10 @@ Options for up and rebuild:
   --with DIR           Also mount DIR, read-only, at /workspaces/<dir>; may repeat
   --no-mount           Do not mount the current directory
 
-NAME defaults to the current directory's name. A new environment mounts the
-current directory at /workspaces/<dir>.
+In a git repository, NAME defaults to the current directory's name, and a new
+environment mounts that directory at /workspaces/<dir>. Anywhere else, NAME is
+default, a standing environment that mounts nothing. Use -n NAME to mount a
+directory that is not in a git repository.
 
 Examples:
   Work in a project:
@@ -68,10 +70,13 @@ Examples:
     devc rebuild --port 8080
     devc rebuild --with ../lib
 
-  Keep a Linux machine that belongs to no project:
+  Open the default Linux machine, from any folder outside a repository:
+    cd ~ && devc
+    devc -n default rm --purge
+
+  Keep a second one, with an open network:
     devc -n linux up --no-mount --net open
     devc -n linux
-    devc -n linux rm --purge
 EOF
 }
 
@@ -652,12 +657,42 @@ cmd_self_update() {
 
 find_name() {
 	base=$(basename "$PWD" | tr '[:upper:]' '[:lower:]' | tr -c '[:lower:][:digit:]\n-' '-')
-	name=$(printf '%s\n' "$base" | cut -c 1-20)
-	if [ -n "$remount" ] || owns_name; then
+	short=$(printf '%s\n' "$base" | cut -c 1-20)
+	long=$(printf '%s\n' "$base" | cut -c 1-15)-$(printf '%s' "$PWD" | cksum | cut -c 1-4)
+	name=$short
+	if [ -n "$remount" ] || made_here; then
 		return
 	fi
-	name=$(printf '%s\n' "$base" | cut -c 1-15)-$(printf '%s' "$PWD" | cksum | cut -c 1-4)
+	name=$long
+	if made_here; then
+		return
+	fi
+	if ! in_repo; then
+		name=default
+		return
+	fi
+	name=$short
+	if [ "$name" != default ] && owns_name; then
+		return
+	fi
+	name=$long
 	owns_name || die "environment $name belongs to another directory; use -n NAME"
+}
+
+in_repo() {
+	parent=$(pwd -P)
+	real_home=$(cd "$HOME" && pwd -P)
+	while [ -n "$parent" ] && [ "$parent" != / ] && [ "$parent" != "$real_home" ]; do
+		if [ -e "$parent/.git" ]; then
+			return
+		fi
+		parent=${parent%/*}
+	done
+	return 1
+}
+
+made_here() {
+	[ "$(conf_get mount "$data_dir/$name/env")" = "$PWD" ]
 }
 
 owns_name() {
@@ -736,6 +771,9 @@ case $name in
 esac
 [ ${#name} -le 20 ] || die "name must be at most 20 characters"
 load_env
+if [ "$name" = default ] && [ ! -f "$env_file" ]; then
+	no_mount=1
+fi
 
 case $cmd in
 shell) cmd_shell "$@" ;;
