@@ -53,6 +53,24 @@ Options for up and rebuild:
 
 NAME defaults to the current directory's name. A new environment mounts the
 current directory at /workspaces/<dir>.
+
+Examples:
+  Work in a project:
+    cd ~/code/app && devc
+    devc shell cargo test
+
+  Fix a blocked download:
+    devc allow
+    devc allow example.com
+
+  Open a web server on port 8080, or mount a second project read-only:
+    devc rebuild --port 8080
+    devc rebuild --with ../lib
+
+  Keep a Linux machine that belongs to no project:
+    devc -n linux up --no-mount --net open
+    devc -n linux
+    devc -n linux rm --purge
 EOF
 }
 
