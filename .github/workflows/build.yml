@@ -38,7 +38,7 @@ jobs:
           git checkout -q FETCH_HEAD
 
       - name: Shellcheck
-        run: shellcheck cli/devc cli/install.sh cli/test-devc.sh
+        run: shellcheck cli/devc cli/install.sh cli/test-devc.sh rex/rex-listen rex/rex-shell rex/rex-ssh
 
       - name: Build
         env:

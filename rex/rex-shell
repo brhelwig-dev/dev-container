@@ -1,0 +1,16 @@
+#!/bin/sh
+if [ -n "${SSH_CONNECTION:-}" ]; then
+	exec /bin/sh "$@"
+fi
+if [ "${1:-}" = -c ]; then
+	shift
+else
+	set --
+fi
+{
+	ssh -tt -F /dev/null -p 2222 -i "$HOME/.rex-ssh/shell_key" \
+		-o IdentitiesOnly=yes -o BatchMode=yes -o EscapeChar=none \
+		-o ClearAllForwardings=yes -o ForwardAgent=no -o ForwardX11=no \
+		-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+		-o LogLevel=ERROR "dev@$REX_TARGET" "$@" 2>&1
+} | rex-filter

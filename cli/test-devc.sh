@@ -113,6 +113,47 @@ refute "--net none has no network" inside 'curl -fsS -m 10 https://registry.npmj
 inside 'curl -fsS -m 30 -o /dev/null https://rubygems.org' || fail "--net open works"
 pass "--net open works"
 
+mkdir "$work/a/rex"
+chmod a+rwX "$work/a/rex"
+cd "$work/a/rex"
+on_rex() {
+	ssh -F "$HOME/.local/share/devc/rex/ssh_config" devc-rex "$1"
+}
+clipboard() {
+	on_rex "rex block call -b \$(rex block ls -s $1 -q --short=false) clipboard_read '{}'"
+}
+refute "Rex needs the locked network" "$devc" rex --net open
+"$devc" rebuild --net locked
+"$devc" rex
+sleep 2
+on_rex 'rex new shell' >/dev/null
+sleep 2
+on_rex "rex send -s shell 'cat /proc/sys/kernel/hostname >host; echo \$HTTPS_PROXY >proxy; pwd >dir' && rex send-key -s shell enter"
+sleep 2
+[ "$(cat host)" = "$(inside 'cat /proc/sys/kernel/hostname')" ] || fail "a Rex tab opens in the sandbox"
+[ "$(cat dir)" = /workspaces/rex ] || fail "a Rex tab opens in the project"
+grep -q devcproxy-rex proxy || fail "a Rex tab uses the network proxy"
+pass "a Rex tab opens in the sandbox"
+refute "the sandbox cannot use rex open" inside 'rex open https://example.com'
+refute "the sandbox cannot see the Rex files" inside 'ls /home/rexdev/.local'
+on_rex "rex new control -- sh -c 'printf \"\\033]52;c;Y29udHJvbA==\\007\"; sleep 60'" >/dev/null
+printf '\033]52;c;YXR0YWNr\007\033\033]52;c;YXR0YWNr\007]52;c;YXR0YWNr\007\033\000]52;c;YXR0YWNr\007' >attack
+on_rex "rex send -s shell 'cat attack; cat attack >&2' && rex send-key -s shell enter"
+sleep 2
+clipboard control | grep -q control || fail "the clipboard check works"
+refute "the sandbox cannot set the clipboard" clipboard shell
+"$devc" stop
+"$devc" up
+sleep 2
+on_rex 'rex ls' | grep -q shell || fail "Rex sessions survive a stop"
+pass "Rex sessions survive a stop"
+"$devc" rebuild
+sleep 2
+on_rex 'rex ls' >/dev/null || fail "Rex survives a rebuild"
+pass "Rex survives a rebuild"
+"$devc" rex off
+refute "devc rex off works" "$runtime" inspect devcrex-rex
+
 mkdir "$work/a/custom"
 cd "$work/a/custom"
 mkdir .devcontainer

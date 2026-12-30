@@ -1,0 +1,19 @@
+#!/bin/sh
+set -eu
+umask 077
+dir=$HOME/.rex-ssh
+mkdir -p "$dir"
+for key in host_key shell_key; do
+	if [ ! -f "$dir/$key" ]; then
+		ssh-keygen -q -t ed25519 -N '' -C "$key" -f "$dir/$key" </dev/null >/dev/null
+	fi
+done
+if [ "$1" = key ]; then
+	exec cat "$dir/shell_key.pub"
+fi
+printf '%s\n' "$2" >"$dir/authorized_keys"
+exec /usr/sbin/sshd -i -f /dev/null \
+	-o "HostKey=$dir/host_key" \
+	-o "AuthorizedKeysFile=$dir/authorized_keys" \
+	-o StrictModes=no \
+	-o SetEnv=REX_AUTOSTART=0
