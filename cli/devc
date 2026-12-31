@@ -274,7 +274,7 @@ start_rex() {
 	if [ -n "$mount" ]; then
 		workdir=/workspaces/${mount##*/}
 	fi
-	rt exec -d "$container" rex-listen "$(rt exec "$rex" rex-ssh key)" "$workdir"
+	rt exec -d "$container" rex-listen "$(rt exec "$rex" rex-ssh key)" "$workdir" >/dev/null
 }
 
 is_protected() {
