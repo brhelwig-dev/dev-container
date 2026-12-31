@@ -1,5 +1,6 @@
 #!/bin/sh
 set -eu
+mask=$(umask)
 umask 077
 dir=/tmp/rex-listen
 mkdir -p "$dir"
@@ -10,6 +11,7 @@ fi
 REX_WORKDIR=${2:-$HOME}
 export REX_WORKDIR
 export -p >"$dir/env"
+umask "$mask"
 exec /usr/sbin/sshd -D -p 2222 -f /dev/null \
 	-o "HostKey=$dir/host_key" \
 	-o "AuthorizedKeysFile=$dir/authorized_keys" \
