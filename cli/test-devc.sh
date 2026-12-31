@@ -117,6 +117,7 @@ pass "--net open works"
 mkdir "$work/a/rex"
 chmod a+rwX "$work/a/rex"
 cd "$work/a/rex"
+git init -q .
 on_rex() {
 	ssh -F "$HOME/.local/share/devc/rex/ssh_config" devc-rex "$1"
 }
