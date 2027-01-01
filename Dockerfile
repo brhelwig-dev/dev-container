@@ -1,6 +1,6 @@
 FROM ghcr.io/astral-sh/uv:0.14.0 AS uv-image
-FROM oven/bun:1.4.3-debian AS bun-image
-FROM golang:1.27.2-trixie AS go-image
+FROM oven/bun:1.4.5-debian AS bun-image
+FROM golang:1.27.4-trixie AS go-image
 FROM rust:1.101.0-slim-trixie AS rust-image
 
 FROM debian:trixie-slim AS base
